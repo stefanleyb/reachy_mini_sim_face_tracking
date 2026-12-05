@@ -3,10 +3,12 @@
 Question from the owner: can we test face tracking and "turn towards the
 person" in Pollen's simulator before using the robot?
 
-**Answer, for now: no. Pollen's own face tracking does not work in the
-simulator, even without our layer.** We stopped there on purpose (owner:
-don't spend long fixing the simulator). The set-up is kept so the work can be
-picked up again.
+**Answer (updated the same evening): yes, with one correction.** The first
+attempt failed; the owner suspected the picture position was measured from
+the wrong reference point (a corner instead of the centre). That was it.
+With the correction (`FIX_SIM_K=1`) Pollen's tracking works as designed, and
+sections B-D of the robot test list were rehearsed with our layer: all as
+planned (results below).
 
 ## What was searched first
 
@@ -28,7 +30,19 @@ in a plain numerical simulation, not in MuJoCo.
    `eye_camera` is 80° tall at 1280x720, so its focal length is about
    429 px (same across and down). Pollen's `MujocoCameraSpecs.K` uses
    1280 and 720.
-4. **With 1-3 worked around, stock tracking still runs away.** With the
+4. **Root cause of the runaway (found 2026-12-05):** the tracker shrinks
+   frames to 320x180 and rescales the camera numbers with
+   `intrinsics_for_size()`, which assumes they were measured on the real
+   sensor (3840x2592). The simulator's numbers are written for 1280x720, so
+   after rescaling the tracker believes the picture's centre is at pixel
+   (53, 25), near the top-left corner, and drives the face there. Fix (in
+   the launcher only): express the sim camera at the sensor size
+   (`FIX_SIM_K=1`). The face then ends centred left-right and about 15°
+   above centre: that is Pollen's deliberate 15° downward aim
+   (`_TRACKING_PITCH_TRIM_RAD`, "feels better" and helps the microphones).
+
+   History of the first attempt, before the cause was found:
+4b. **With 1-3 worked around, stock tracking still ran away.** With the
    portrait straight ahead, the head turns about 30-60° sideways and 30-40°
    up/down and stays there, with or without our layer, and with the camera
    numbers corrected. A remaining mismatch, probably how the camera is
@@ -51,12 +65,31 @@ in a plain numerical simulation, not in MuJoCo.
 Points 1-3 (and 4 once understood) could become an issue for Pollen later;
 the owner decides.
 
+## Rehearsal of the robot test list (2026-12-05, `track_scenario.json`)
+
+Daemon 1.15.1 code, layer turn-towards-person 2026-12-05.1, portrait moved
+smoothly (`sweep`; a portrait that teleports is rejected by Pollen's tracker
+as a different face, so it reads as "face lost").
+
+| Step | Result |
+| --- | --- |
+| B7 small move to 10° | head follows, body still |
+| B6 walk to 35° | ~1 s later calm body turn to 33° (Zone A) |
+| B8 fast walk to 95° | Zone B starts the body at once, body ends at 92.5°; head overshoot ~10° before settling (watch on the robot) |
+| C10 "turn towards" on | smooth switch; aim kept; pitch becomes the app's (Pollen's 15° trim not applied) |
+| C11 move 3° / walk back to 75° | nothing / one smooth re-aim, body follows |
+| C13 face gone | holds the direction |
+| D18 sleep while turned | aim and body ease to front, folds straight, offset 0 |
+
+What the simulator cannot show: real motor behaviour, real camera timing
+(#1396), the Conversation app.
+
 ## What is here
 
 - `launcher.py`: runs the daemon in MuJoCo with harness-only adapters:
   calls `step_head_tracking()` at the same point as the robot loop, starts
-  the camera rendering when headless, optional corrected camera numbers
-  (`FIX_SIM_K=1`), optional turn-towards-person layer (`TTP_LAYER=1`), and a
+  the camera rendering when headless, the camera-number correction
+  (`FIX_SIM_K=1`, needed), optional turn-towards-person layer (`TTP_LAYER=1`), and a
   portrait panel that follows `panel.json` (`az_deg`, `dist`, `z`).
 - `face_scene.template.xml`: the scene (empty room + portrait panel).
 - `drive.py` + `smoke.json`: wakes the robot, enables tracking, records the
@@ -66,8 +99,8 @@ the owner decides.
 
 ```bash
 DAEMON_SRC=<daemon src folder, e.g. an export of v1.15.1> \
-SIM_PYTHON=<python with reachy_mini dependencies> ./run_sim.sh 0 0
-python3 drive.py smoke.json out.jsonl && python3 show.py out.jsonl
+SIM_PYTHON=<python with reachy_mini dependencies> ./run_sim.sh 1 1   # layer on, correction on
+python3 drive.py track_scenario.json out.jsonl && python3 show.py out.jsonl
 pkill -9 -f sim_face_tracking/launcher.py   # stop it
 ```
 

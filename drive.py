@@ -20,13 +20,22 @@ def sample(t0, label):
             "head_yaw_deg": round(st["head_pose"]["yaw"] * 57.2958, 2) if st.get("head_pose") else None,
             "head_pitch_deg": round(st["head_pose"]["pitch"] * 57.2958, 2) if st.get("head_pose") else None,
             "body_yaw_deg": round(st.get("body_yaw", 0) * 57.2958, 2),
-            "face": face, "ttp": ttp}
+            "face": face, "ttp": ttp,
+            "panel": json.load(open(HERE + "/panel.json"))}
 def run(steps, out):
     t0 = time.time()
     with open(out, "w") as f:
         for step in steps:
             kind = step[0]
             if kind == "panel": panel(**step[1])
+            elif kind == "sweep":  # ["sweep", from_deg, to_deg, seconds, label]: move like a person walking
+                a, b, dur, label = step[1], step[2], step[3], step[4]
+                start = time.time()
+                while (u := (time.time() - start) / dur) < 1.0:
+                    panel(az_deg=a + (b - a) * u)
+                    f.write(json.dumps(sample(t0, label)) + "\n"); f.flush()
+                    time.sleep(0.1)
+                panel(az_deg=b)
             elif kind == "call": print(step[1], step[2], call(step[1], step[2], step[3] if len(step) > 3 else None))
             elif kind == "watch":
                 end = time.time() + step[1]

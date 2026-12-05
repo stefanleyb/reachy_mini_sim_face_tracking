@@ -33,10 +33,19 @@ def _ukm(self, *a, **kw):
 mj.MujocoBackend.update_head_kinematics_model = _ukm
 
 if os.environ.get("FIX_SIM_K", "0") == "1":
-    # MJCF eye_camera: fovy 80 deg at 1280x720 -> f = 360 / tan(40 deg), square pixels.
+    # The tracker shrinks frames and rescales K with intrinsics_for_size(), which
+    # assumes K was measured at the real sensor size (_CALIBRATION_SIZE,
+    # 3840x2592). Pollen's MujocoCameraSpecs.K is written for 1280x720, so its
+    # centre lands near the top-left corner after rescaling. Express the true
+    # sim camera (MJCF eye_camera: fovy 80 deg, square pixels) at that size.
     from reachy_mini.media import camera_constants as cc
-    f = 360.0 / math.tan(math.radians(40.0))
-    cc.MujocoCameraSpecs.K = np.array([[f, 0.0, 640.0], [0.0, f, 360.0], [0.0, 0.0, 1.0]])
+    from reachy_mini.media import camera_utils as cu
+    cal_w, cal_h = cu._CALIBRATION_SIZE
+    f720 = 360.0 / math.tan(math.radians(40.0))      # focal length at 1280x720
+    cc.MujocoCameraSpecs.K = np.array([
+        [f720 * cal_w / 1280, 0.0, cal_w / 2],
+        [0.0, f720 * cal_h / 720, cal_h / 2],
+        [0.0, 0.0, 1.0]])
 
 if WITH_LAYER:
     import turn_towards_person as ttp  # noqa: E402
