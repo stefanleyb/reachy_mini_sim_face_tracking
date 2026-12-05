@@ -34,9 +34,19 @@ in a plain numerical simulation, not in MuJoCo.
    numbers corrected. A remaining mismatch, probably how the camera is
    mounted in the simulated head versus what the tracking maths assumes, is
    not identified.
+   Checked with what the camera sees (`SNAP_EVERY_S=1` saves the camera
+   picture and pose every second in `frames/`): at rest the portrait is
+   centred in the picture and within 3° of the camera's line of sight (the
+   panel is placed for the camera, ~23 cm up, not the body). Once tracking
+   starts, the first sighting (face almost centred) sends the camera about
+   36° down and 13° right; then the tracker reports the face correctly at
+   the top left of the picture (x -0.49, y -0.74, matching the picture) but
+   the head stays down and right. Detection is right; turning "where the
+   face is in the picture" into a head target goes wrong in simulation.
 5. **Small things a test scene needs:** the tracker shrinks frames to 320 px
    and ignores faces under 0.3% of the picture, so the portrait must be
-   about life-size at 60 cm.
+   about life-size at 60 cm. The floor is shiny and shows an upside-down
+   reflection of the portrait; set the floor's `reflectance` to 0 next time.
 
 Points 1-3 (and 4 once understood) could become an issue for Pollen later;
 the owner decides.

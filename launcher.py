@@ -72,7 +72,44 @@ def mover():
             b.data.mocap_quat[mocap] = q
             last = key
         time.sleep(0.05)
+def snapshots():
+    """SNAP_EVERY_S > 0: save what the head camera sees, with the camera's pose."""
+    every = float(os.environ.get("SNAP_EVERY_S", "0"))
+    if every <= 0:
+        return
+    out = os.path.join(os.environ.get("SIM_WORK_DIR", HERE), "frames")
+    os.makedirs(out, exist_ok=True)
+    while "b" not in BACKEND:
+        time.sleep(0.2)
+    b = BACKEND["b"]
+    import cv2
+    r = mujoco.Renderer(b.model, height=720, width=1280)
+    cam = mujoco.mj_name2id(b.model, mujoco.mjtObj.mjOBJ_CAMERA, mj.CAMERA_REACHY)
+    bid = mujoco.mj_name2id(b.model, mujoco.mjtObj.mjOBJ_BODY, "face_panel")
+    t0 = time.time()
+    with open(os.path.join(out, "poses.jsonl"), "w") as log:
+        while True:
+            r.update_scene(b.data, cam)
+            im = r.render()[:, :, ::-1]
+            t = round(time.time() - t0, 1)
+            cv2.imwrite(os.path.join(out, f"frame_{t:06.1f}.jpg"), im)
+            xmat = b.data.cam_xmat[cam].reshape(3, 3)
+            fwd = -xmat[:, 2]  # MuJoCo cameras look along their -z axis
+            pos = b.data.cam_xpos[cam]
+            to_panel = b.data.xpos[bid] - pos
+            log.write(json.dumps({
+                "t": t, "cam_pos": pos.round(3).tolist(), "cam_forward": fwd.round(3).tolist(),
+                "cam_up": xmat[:, 1].round(3).tolist(),
+                "panel_pos": b.data.xpos[bid].round(3).tolist(),
+                "cam_yaw_deg": round(math.degrees(math.atan2(fwd[1], fwd[0])), 1),
+                "cam_pitch_down_deg": round(-math.degrees(math.asin(max(-1, min(1, fwd[2])))), 1),
+                "panel_dir_yaw_deg": round(math.degrees(math.atan2(to_panel[1], to_panel[0])), 1),
+            }) + "\n")
+            log.flush()
+            time.sleep(every)
+
 threading.Thread(target=mover, daemon=True).start()
+threading.Thread(target=snapshots, daemon=True).start()
 
 mjcf = os.path.join(SRC, "reachy_mini/descriptions/reachy_mini/mjcf")
 work = os.environ.get("SIM_WORK_DIR", HERE)
