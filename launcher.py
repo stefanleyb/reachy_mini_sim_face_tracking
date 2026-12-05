@@ -25,12 +25,14 @@ def _init(self, *a, **kw):
     BACKEND["b"] = self
 mj.MujocoBackend.__init__ = _init
 
-_orig_ukm = mj.MujocoBackend.update_head_kinematics_model
-def _ukm(self, *a, **kw):
-    out = _orig_ukm(self, *a, **kw)
-    self.step_head_tracking()
-    return out
-mj.MujocoBackend.update_head_kinematics_model = _ukm
+if os.environ.get("HARNESS_STEP", "1") == "1":
+    # Not needed once the daemon's MuJoCo loop steps tracking itself (#1451 fix).
+    _orig_ukm = mj.MujocoBackend.update_head_kinematics_model
+    def _ukm(self, *a, **kw):
+        out = _orig_ukm(self, *a, **kw)
+        self.step_head_tracking()
+        return out
+    mj.MujocoBackend.update_head_kinematics_model = _ukm
 
 if os.environ.get("FIX_SIM_K", "0") == "1":
     # The tracker shrinks frames and rescales K with intrinsics_for_size(), which
