@@ -1,0 +1,5 @@
+[["panel", {"az_deg": 0}],
+ ["call", "POST", "/api/move/play/wake_up"],
+ ["watch", 4, "waking"],
+ ["call", "POST", "/api/media/tracking/enable", {"weight": 1.0}],
+ ["watch", 6, "tracking, face straight ahead"]]
