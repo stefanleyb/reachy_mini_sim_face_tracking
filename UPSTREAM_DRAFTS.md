@@ -1,4 +1,19 @@
-# Drafts for Pollen (NOT posted; owner decides)
+# Drafts for Pollen (owner reviews each text before it is posted)
+
+Posted: comment on #1610 (2026-12-05, approved by the owner):
+https://github.com/pollen-robotics/reachy_mini/pull/1610#issuecomment-7444409656
+
+Owner's writing rules (2026-12-05): human-friendly first; start with what a
+person experiences and why it matters, then the likely cause, then our fix
+and why it is built this way; no pile of cross-links; we share fixes that
+work for us, we don't ask for or offer extra design work.
+
+Headless camera: now a fix too, branch `fix/sim-headless-camera` (5148b6769d,
++ test, fails without / passes with; Pollen's 16 headless daemon/app tests
+pass). All three together (`test/all-sim-fixes`) track the portrait with no
+harness workaround (HARNESS_STEP=0 HARNESS_RENDER=0).
+
+Older drafts below are superseded by the versions shown to the owner.
 
 State on 2026-12-05 (Pollen `main` 77e6fbcb2c):
 

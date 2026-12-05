@@ -4,6 +4,8 @@ Test harness only (nothing here is installed anywhere):
 * the simulator's control loop never calls ``step_head_tracking`` (only the
   robot backend does), so it is called right after the kinematics update, at
   the same point as in the robot loop;
+* (HARNESS_STEP=0 / HARNESS_RENDER=0 switch the first two off once the
+  daemon has the upstream fixes)
 * the layer's hooks are pointed at MujocoBackend instead of RobotBackend;
 * the face panel follows ``panel.json`` ({"az_deg": .., "dist": .., "z": ..}).
 """
@@ -60,7 +62,7 @@ def mover():
     while "b" not in BACKEND:
         time.sleep(0.2)
     b = BACKEND["b"]
-    if b.headless:
+    if b.headless and os.environ.get("HARNESS_RENDER", "1") == "1":
         # Headless MuJoCo never renders the head camera (only the viewer path
         # starts the rendering thread); start it here, as the viewer path does.
         threading.Thread(target=b.rendering_loop, args=(mj.CAMERA_REACHY, 5005), daemon=True).start()
