@@ -3,6 +3,17 @@
 Posted: comment on #1610 (2026-12-05, approved by the owner):
 https://github.com/pollen-robotics/reachy_mini/pull/1610#issuecomment-7444409656
 
+Published 2026-12-05 after the owner's approval (texts as approved):
+- PR #1622 "Simulator: make face tracking actually move the head"
+  (branch fix/sim-head-tracking, 91a0e5553f) — fixes #1451 (simulator part)
+- PR #1623 "Simulator: the robot is blind without the 3D window"
+  (branch fix/sim-headless-camera, 5148b6769d)
+Checked before publishing: neither gap was deliberate. Tracking was added
+only to the robot loop in #1177 and never existed in the sim loop; the
+camera thread was inside the viewer block from the start (Aug 2025, when
+there was no headless mode) and was switched off as a side effect when
+`--headless` was added (083b0b913f, Sept 2025).
+
 Owner's writing rules (2026-12-05): human-friendly first; start with what a
 person experiences and why it matters, then the likely cause, then our fix
 and why it is built this way; no pile of cross-links; we share fixes that
