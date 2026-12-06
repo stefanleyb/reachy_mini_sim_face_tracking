@@ -98,3 +98,6 @@ rendering would be wasted and may need a GL context in CI. Suggested: pass
 `render_camera = not no_media` from the daemon to `MujocoBackend`, start the
 rendering thread when `render_camera` (viewer or not), and log a warning if
 the offscreen renderer cannot be created instead of failing silently.
+
+## 2026-12-06: AI disclosure corrected
+Both PRs: AI assistance now says "An agent produced this PR, and I have not run it myself", plus who did what; commits re-signed with `Assisted-by: Claude:claude-opus-5-5` (code unchanged): #1622 ddac5c52cb, #1623 6c3c3527a1.
