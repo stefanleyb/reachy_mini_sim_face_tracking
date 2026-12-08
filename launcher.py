@@ -1,4 +1,4 @@
-"""Run daemon 1.15.1 in MuJoCo with the turn-towards-person layer and a movable face panel.
+"""Run the Reachy Mini daemon in MuJoCo with a movable face panel (optionally a local daemon layer).
 
 Test harness only (nothing here is installed anywhere):
 * the simulator's control loop never calls ``step_head_tracking`` (only the
@@ -13,7 +13,7 @@ import json, math, os, runpy, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC, LAYER_DIR, PORT = sys.argv[1], sys.argv[2], sys.argv[3]
-WITH_LAYER = os.environ.get("TTP_LAYER", "1") == "1"
+WITH_LAYER = os.environ.get("TTP_LAYER", "0") == "1"
 sys.path.insert(0, SRC)
 sys.path.insert(0, LAYER_DIR)
 
