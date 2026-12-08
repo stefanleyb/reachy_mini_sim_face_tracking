@@ -16,7 +16,8 @@ code, so you can:
 - record what the head, the body and the tracker do, every 0.2 s.
 
 What a simulator cannot show: how the real motors behave, the real camera's
-timing, or apps such as the Conversation app.
+lens (its distortion and calibration: the simulated camera is a perfect
+pinhole), the real camera's timing, or apps such as the Conversation app.
 
 ## What it works around
 
