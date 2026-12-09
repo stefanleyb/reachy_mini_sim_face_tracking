@@ -66,6 +66,33 @@
   "stay at 95 (body follows)"
  ],
  [
+  "call",
+  "POST",
+  "/api/move/goto",
+  {
+   "head_pose": {
+    "x": 0,
+    "y": 0,
+    "z": 0,
+    "roll": 0,
+    "pitch": 0,
+    "yaw": 0
+   },
+   "body_yaw": 0.0,
+   "duration": 2.0
+  }
+ ],
+ [
+  "watch",
+  2.5,
+  "goto body 0 (following off)"
+ ],
+ [
+  "watch",
+  6,
+  "after the goto (quiet, then calm turn)"
+ ],
+ [
   "sweep",
   95,
   0,
