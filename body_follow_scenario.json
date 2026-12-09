@@ -1,0 +1,102 @@
+[
+ [
+  "panel",
+  {
+   "az_deg": 0
+  }
+ ],
+ [
+  "call",
+  "POST",
+  "/api/move/play/wake_up"
+ ],
+ [
+  "watch",
+  4,
+  "waking"
+ ],
+ [
+  "call",
+  "POST",
+  "/api/media/tracking/enable",
+  {
+   "weight": 1.0,
+   "follow_with_body": true
+  }
+ ],
+ [
+  "watch",
+  4,
+  "face ahead"
+ ],
+ [
+  "sweep",
+  0,
+  10,
+  1.0,
+  "small move to 10"
+ ],
+ [
+  "watch",
+  4,
+  "stay at 10 (body still)"
+ ],
+ [
+  "sweep",
+  10,
+  35,
+  2.0,
+  "walk to 35"
+ ],
+ [
+  "watch",
+  6,
+  "stay at 35 (calm body turn)"
+ ],
+ [
+  "sweep",
+  35,
+  95,
+  1.5,
+  "fast walk to 95"
+ ],
+ [
+  "watch",
+  7,
+  "stay at 95 (body follows)"
+ ],
+ [
+  "sweep",
+  95,
+  0,
+  3.0,
+  "walk back to the front"
+ ],
+ [
+  "watch",
+  6,
+  "stay in front"
+ ],
+ [
+  "panel",
+  {
+   "az_deg": 0,
+   "dist": 8.0
+  }
+ ],
+ [
+  "watch",
+  6,
+  "face gone"
+ ],
+ [
+  "call",
+  "POST",
+  "/api/move/play/goto_sleep"
+ ],
+ [
+  "watch",
+  6,
+  "sleep"
+ ]
+]

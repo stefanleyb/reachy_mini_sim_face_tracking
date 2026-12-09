@@ -33,6 +33,8 @@ if os.environ.get("HARNESS_STEP", "1") == "1":
     def _ukm(self, *a, **kw):
         out = _orig_ukm(self, *a, **kw)
         self.step_head_tracking()
+        if hasattr(self, "step_body_follow"):  # daemon code with the follow_with_body option
+            self.step_body_follow()
         return out
     mj.MujocoBackend.update_head_kinematics_model = _ukm
 
