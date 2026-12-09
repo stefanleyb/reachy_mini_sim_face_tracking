@@ -78,6 +78,13 @@ wakes the robot and starts tracking with the face straight ahead;
 portrait smoothly: one that jumps is treated by the tracker as a different
 face.
 
+`LAYER_STACK=1 ./run_sim.sh` also loads the movement layers of
+[reachy_mini_daemon_layers](../../platform/reachy_mini_daemon_layers)
+(face-loss-return, face-tracking-tuning, body-catch-up) onto the simulated
+robot; the others need real hardware. `face_loss_hand_back_scenario.json`
+checks what happens when a face is lost while an app holds the head to one
+side (record it with `STATUS_ROUTE=/api/layers/body-catch-up/status`).
+
 `SNAP_EVERY_S=1` also saves what the head camera sees, with the head pose,
 every second, in `frames/`.
 

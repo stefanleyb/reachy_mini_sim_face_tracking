@@ -53,6 +53,24 @@ if os.environ.get("FIX_SIM_K", "0") == "1":
         [0.0, f720 * cal_h / 720, cal_h / 2],
         [0.0, 0.0, 1.0]])
 
+if os.environ.get("LAYER_STACK", "0") == "1":
+    # The robot's movement layers, in the robot's order (catalog order 30, 35,
+    # 40), pointed at MujocoBackend. Not loadable here: body-motor-igain (writes
+    # a physical motor register), camera-model (the real lens; the simulated
+    # camera is a pinhole), face-frame-sync (real camera timing, RobotBackend).
+    layers = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "..", "..", "platform", "reachy_mini_daemon_layers", "layers")
+    for name in ("face_loss_return", "face_tracking_tuning", "body_catch_up"):
+        sys.path.insert(0, os.path.join(layers, name))
+    import face_loss_return, face_tracking_tuning, body_catch_up  # noqa: E401,E402
+    from reachy_mini.daemon.app.routers import sdk_ws  # noqa: E402
+    from reachy_mini.daemon.backend import abstract  # noqa: E402
+    face_loss_return._apply_to_class(mj.MujocoBackend)
+    face_tracking_tuning._apply_to(mj.MujocoBackend, abstract, sdk_ws.router)
+    body_catch_up._apply_to(mj.MujocoBackend, abstract, sdk_ws.router)
+    print("LAYER_STACK applied:", face_loss_return.VERSION, face_tracking_tuning.VERSION,
+          body_catch_up.VERSION, flush=True)
+
 if WITH_LAYER:
     import turn_towards_person as ttp  # noqa: E402
     from reachy_mini.daemon.app.routers import sdk_ws  # noqa: E402

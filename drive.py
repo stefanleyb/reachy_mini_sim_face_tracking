@@ -15,7 +15,7 @@ def panel(**kw):
 def sample(t0, label):
     st = call("GET", "/api/state/full")
     face = call("GET", "/api/media/tracking/face")
-    ttp = call("GET", "/api/layers/turn-towards-person/status")
+    ttp = call("GET", os.environ.get("STATUS_ROUTE", "/api/layers/turn-towards-person/status"))
     return {"t": round(time.time() - t0, 2), "label": label,
             "head_yaw_deg": round(st["head_pose"]["yaw"] * 57.2958, 2) if st.get("head_pose") else None,
             "head_pitch_deg": round(st["head_pose"]["pitch"] * 57.2958, 2) if st.get("head_pose") else None,
