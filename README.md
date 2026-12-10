@@ -57,13 +57,21 @@ You need:
 ```bash
 DAEMON_SRC=/tmp/rm-1.15.1/src \
 SIM_PYTHON=/path/to/reachy_mini/.venv/bin/python \
-SIM_HEADLESS=1 ./run_sim.sh                    # starts the simulated robot (test mode)
+./run_sim.sh                                   # starts the simulated robot
 
 python3 drive.py track_scenario.json out.jsonl # runs a scenario and records it
 python3 show.py out.jsonl                      # prints what happened
 
 pkill -9 -f sim_face_tracking/launcher.py      # stops the simulator
 ```
+
+By default the simulator behaves like Pollen's: 3D window, sound and microphone
+(on macOS the window opens through MuJoCo's `mjpython`, next to `SIM_PYTHON`). For
+automated runs, start it in test mode, `SIM_HEADLESS=1 ./run_sim.sh`: no 3D window,
+no daemon sound (wake-up, the emotions' sound clips) on the computer's speakers, and
+the computer's microphone is never opened (the daemon streams video only). A test
+that needs the robot to hear something should feed it a recorded audio file, never
+the microphone.
 
 The first run downloads the portrait: NASA's public-domain astronaut photo
 (the standard scikit-image test picture). It is not stored here.
@@ -84,12 +92,6 @@ face.
 robot; face-frame-sync is added with `FRAME_SYNC=1` (below); the others need real hardware. `face_loss_hand_back_scenario.json`
 checks what happens when a face is lost while an app holds the head to one
 side (record it with `STATUS_ROUTE=/api/layers/body-catch-up/status`).
-
-By default the simulator behaves like Pollen's: 3D window, sound and microphone.
-For automated runs, use the test mode `SIM_HEADLESS=1`: no 3D window, no daemon sound
-(wake-up, the emotions' sound clips) on the computer's speakers, and the computer's
-microphone is never opened (the daemon streams video only). A test that needs the robot to hear
-something should feed it a recorded audio file, never the microphone.
 
 `HEAD_ENVELOPE=1 ./run_sim.sh` adds the head-envelope layer (in development; works
 with or without the others): every head position is kept within what the robot can
@@ -154,7 +156,10 @@ every second, in `frames/`.
   portrait panel, which follows `panel.json`.
 - `run_sim.sh`: starts it in the background and waits until it is ready.
 - `face_scene.template.xml`: the scene (an empty room and the portrait panel).
+- `wait_ready.py`: waits until the simulated daemon answers.
 - `drive.py`, `show.py`: run a scenario and print the recording.
+- `stream_fields.py`: streams head commands over the toolkit's WebSocket, with the
+  aim-frames fields.
 
 Nothing here changes a robot or Pollen's code.
 
