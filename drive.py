@@ -41,7 +41,7 @@ def run(steps, out):
                 end = time.time() + step[1]
                 while time.time() < end:
                     f.write(json.dumps(sample(t0, step[2])) + "\n"); f.flush()
-                    time.sleep(0.2)
+                    time.sleep(float(os.environ.get("SAMPLE_S", "0.2")))
 if __name__ == "__main__":
     scen = json.load(open(sys.argv[1]))
     run(scen, sys.argv[2])

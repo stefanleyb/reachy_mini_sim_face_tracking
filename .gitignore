@@ -4,3 +4,4 @@ panel.json
 *.jsonl
 *.log
 frames/
+__pycache__/

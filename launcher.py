@@ -57,7 +57,7 @@ if os.environ.get("LAYER_STACK", "0") == "1":
     # The robot's movement layers, in the robot's order (catalog order 30, 35,
     # 40), pointed at MujocoBackend. Not loadable here: body-motor-igain (writes
     # a physical motor register), camera-model (the real lens; the simulated
-    # camera is a pinhole), face-frame-sync (real camera timing, RobotBackend).
+    # camera is a pinhole). face-frame-sync is loaded separately (FRAME_SYNC=1).
     layers = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                           "..", "..", "platform", "reachy_mini_daemon_layers", "layers")
     for name in ("face_loss_return", "face_tracking_tuning", "body_catch_up"):
@@ -65,11 +65,212 @@ if os.environ.get("LAYER_STACK", "0") == "1":
     import face_loss_return, face_tracking_tuning, body_catch_up  # noqa: E401,E402
     from reachy_mini.daemon.app.routers import sdk_ws  # noqa: E402
     from reachy_mini.daemon.backend import abstract  # noqa: E402
-    face_loss_return._apply_to_class(mj.MujocoBackend)
-    face_tracking_tuning._apply_to(mj.MujocoBackend, abstract, sdk_ws.router)
-    body_catch_up._apply_to(mj.MujocoBackend, abstract, sdk_ws.router)
-    print("LAYER_STACK applied:", face_loss_return.VERSION, face_tracking_tuning.VERSION,
-          body_catch_up.VERSION, flush=True)
+    # A layer that refuses this daemon version is skipped and said so (e.g.
+    # face-tracking-tuning on Pollen's main: the pitch trim it tunes is gone).
+    for _layer, _apply in (
+        (face_loss_return, lambda: face_loss_return._apply_to_class(mj.MujocoBackend)),
+        (face_tracking_tuning, lambda: face_tracking_tuning._apply_to(mj.MujocoBackend, abstract, sdk_ws.router)),
+        (body_catch_up, lambda: body_catch_up._apply_to(mj.MujocoBackend, abstract, sdk_ws.router)),
+    ):
+        try:
+            _apply()
+        except RuntimeError as exc:
+            print("LAYER_STACK skipped", _layer.__name__, "-", exc, flush=True)
+    print("LAYER_STACK applied:", ", ".join(
+        f"{m.__name__} {m.VERSION}" for m in (face_loss_return, face_tracking_tuning, body_catch_up)
+        if m.is_applied()), flush=True)
+    if os.environ.get("AIM_FRAMES", "0") == "1":
+        # aim-frames (step 1), applied last as on the robot (catalog order 45).
+        sys.path.insert(0, os.path.join(layers, "aim_frames"))
+        import aim_frames  # noqa: E402
+        from reachy_mini.utils import interpolation  # noqa: E402
+        aim_frames._apply_to(mj.MujocoBackend, abstract, interpolation, sdk_ws.router)
+        print("AIM_FRAMES applied:", aim_frames.VERSION, flush=True)
+
+HEADLESS = os.environ.get("SIM_HEADLESS", "0") == "1"
+if HEADLESS:
+    # Headless test mode, SIM_HEADLESS=1 (owner, 2026-12-10): one mode for
+    # automated runs that opens no window, plays no sound on the computer's
+    # speakers and never opens its microphone. The default (owner's choice) is
+    # Pollen's normal simulator: 3D window, sound and microphone.
+    # * Speakers: every daemon sound (wake-up, emotions' clips) goes through
+    #   Backend.play_sound.
+    # * Microphone: the media server skips sound capture when its audio source is
+    #   None (Pollen's own path for a robot without its sound card); the camera
+    #   keeps running. A test that needs the robot to hear something must feed it
+    #   a recorded file here (owner: reusable recorded audio, never the microphone).
+    from reachy_mini.daemon.backend import abstract as _silent_abstract  # noqa: E402
+    from reachy_mini.media import media_server as _silent_media  # noqa: E402
+    _silent_abstract.Backend.play_sound = lambda self, sound_file: True
+    _silent_abstract.Backend.stop_sound = lambda self: None
+    _silent_media.GstMediaServer._build_audio_source = lambda self: None
+    print("SIM_HEADLESS: no window, daemon sounds muted, microphone not opened", flush=True)
+else:
+    print("SIM_HEADLESS=0: 3D window, Pollen's sound and microphone", flush=True)
+
+if os.environ.get("HEAD_ENVELOPE", "0") == "1":
+    # head-envelope: the layer's own apply(), unchanged. It wraps the analytical
+    # kinematics, which the simulator uses exactly as the robot does, so nothing
+    # needs pointing at MujocoBackend. Independent of LAYER_STACK.
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
+                                    "platform", "reachy_mini_daemon_layers", "layers", "head_envelope"))
+    import head_envelope  # noqa: E402
+    head_envelope.apply()
+    print("HEAD_ENVELOPE applied:", head_envelope.VERSION, flush=True)
+
+FRAME_SENT_T = {}
+FRAME_RENDER_T = {}  # FRAME_SYNC_MEASURE: picture number -> monotonic time the scene was copied
+FRAME_STAMP_BITS, FRAME_STAMP_BLOCK = 12, 64  # 12 black/white 64x48 blocks, top-left
+
+
+def _measure_lag_log(line):
+    path = os.path.join(os.environ.get("SIM_WORK_DIR", HERE), "frame_lag.jsonl")
+    with open(path, "a") as f:
+        f.write(json.dumps(line) + "\n")
+
+
+if os.environ.get("FRAME_SYNC", "0") == "1":
+    # face-frame-sync: the robot's own file, unchanged (fingerprint checked
+    # against the catalog), applied last as on the robot (catalog order 90).
+    # Only two things differ, both here:
+    # * its "installed copy of daemon 1.15.1/1.16.0" check is replaced by the
+    #   same stock-code shape checks without it (the simulator runs the daemon
+    #   from a source folder);
+    # * the robot's 12 ms camera lag is replaced by the simulator's own
+    #   (SIM_CAPTURE_LAG_S; measure it with FRAME_SYNC_MEASURE=1).
+    # Its backend half is installed on MujocoBackend instead of RobotBackend.
+    import hashlib, inspect  # noqa: E401,E402
+    layers = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "..", "..", "platform", "reachy_mini_daemon_layers")
+    ffs_file = os.path.join(layers, "layers", "face_frame_sync", "face_frame_sync.py")
+    catalog = json.load(open(os.path.join(layers, "layers.json")))
+    expected = next(l for l in catalog["layers"] if l["name"] == "face-frame-sync")
+    digest = hashlib.sha256(open(ffs_file, "rb").read()).hexdigest()
+    if digest != expected["sha256"]["face_frame_sync.py"]:
+        raise SystemExit("face_frame_sync.py differs from the catalog's: not the robot's file")
+    sys.path.insert(0, os.path.dirname(ffs_file))
+    import face_frame_sync as ffs  # noqa: E402
+
+    def _check_shape_only(abstract, face_tracking, media_server):
+        sources = {
+            "set_tracking_face": abstract.Backend.set_tracking_face,
+            "step_head_tracking": abstract.Backend.step_head_tracking,
+            "enable_head_tracking": abstract.Backend.enable_head_tracking,
+            "_run": face_tracking.FaceTracker._run,
+            "_process_detections_call": face_tracking.FaceTracker._run,
+            "_build_ipc_branch": media_server.GstMediaServer._build_ipc_branch,
+        }
+        for key, function in sources.items():
+            if ffs._REQUIRED_SOURCE[key] not in inspect.getsource(function):
+                raise RuntimeError(f"stock {key} changed shape; face-frame-sync must be reviewed")
+    ffs._check_compatible = _check_shape_only
+    ffs.CAPTURE_TIME_LAG_S = float(os.environ.get("SIM_CAPTURE_LAG_S", "0.044"))  # measured 2026-12-09
+    from reachy_mini.daemon.backend.robot import backend as robot_backend  # noqa: E402
+    _real_robot_backend = robot_backend.RobotBackend
+    robot_backend.RobotBackend = mj.MujocoBackend  # apply() patches "RobotBackend"
+    try:
+        ffs.apply()
+    finally:
+        robot_backend.RobotBackend = _real_robot_backend
+    # A real camera never repeats a picture. The simulator renders 25 pictures
+    # a second and Pollen's sim source re-times them to the camera's 60 with
+    # videorate, which repeats each one 2-3 times, each repeat stamped later
+    # than the picture really is (up to 40 ms). Let videorate drop, never repeat.
+    from reachy_mini.media import media_server as _ms  # noqa: E402
+    _orig_sim_source = _ms.GstMediaServer._build_sim_source
+    def _sim_source_no_repeats(self, *a, **kw):
+        elements = _orig_sim_source(self, *a, **kw)
+        for element in elements:
+            factory = element.get_factory()
+            if factory is not None and factory.get_name() == "videorate":
+                element.set_property("drop-only", True)
+        return elements
+    _ms.GstMediaServer._build_sim_source = _sim_source_no_repeats
+    print("FRAME_SYNC applied:", ffs.VERSION, "(robot file", digest[:12] + ")",
+          "lag", ffs.CAPTURE_TIME_LAG_S, "s", flush=True)
+
+    if os.environ.get("FRAME_SYNC_MEASURE", "0") == "1":
+        # Each rendered picture carries its number in black/white blocks; the
+        # face tracker's side reads it back and logs the capture time the layer
+        # computed minus the moment the scene was copied for that picture.
+        import gi  # noqa: E402
+        gi.require_version("Gst", "1.0"); gi.require_version("GstApp", "1.0")
+        from gi.repository import Gst, GstApp  # noqa: E402
+        _recorded = {}
+        _orig_record = ffs.CameraFrameTimestamps.record
+        def _record(self, frame_offset, *a, **kw):
+            ts = _orig_record(self, frame_offset, *a, **kw)
+            _recorded[int(frame_offset)] = ts
+            if len(_recorded) > 512:
+                _recorded.pop(next(iter(_recorded)))
+            return ts
+        ffs.CameraFrameTimestamps.record = _record
+        _orig_pull = GstApp.AppSink.try_pull_sample
+        def _pull(self, *a, **kw):
+            sample = _orig_pull(self, *a, **kw)
+            if sample is None:
+                return sample
+            buf, caps = sample.get_buffer(), sample.get_caps().get_structure(0)
+            w, h = caps.get_value("width"), caps.get_value("height")
+            ok, info = buf.map(Gst.MapFlags.READ)
+            if ok:
+                try:
+                    img = np.frombuffer(info.data, np.uint8)[: w * h * 3].reshape(h, w, 3)
+                    s = w / 1280.0
+                    row = int(24 * s)
+                    bits = [img[row, int((i + 0.5) * FRAME_STAMP_BLOCK * s)].mean() > 128
+                            for i in range(FRAME_STAMP_BITS)]
+                    n = sum(1 << i for i, b in enumerate(bits) if b)
+                finally:
+                    buf.unmap(info)
+                t_render = FRAME_RENDER_T.get(n)
+                t_capture = _recorded.get(int(buf.offset))
+                if t_render is not None and t_capture is not None:
+                    _measure_lag_log({"frame": n, "offset": int(buf.offset),
+                                      "lag_ms": round((t_capture - t_render) * 1000, 2),
+                                      "sent_ms": round((FRAME_SENT_T.get(n, t_render) - t_render) * 1000, 2),
+                                      "pull_ms": round((time.monotonic() - t_render) * 1000, 2)})
+            return sample
+        GstApp.AppSink.try_pull_sample = _pull
+
+
+def stamped_rendering_loop(b, camera_name, port):
+    """Pollen's rendering_loop, plus the picture number drawn in its top-left corner."""
+    import logging
+    from reachy_mini.media.gstreamer_udp_camera import GStreamerUDPCamera
+    w, h = mj.CAMERA_SIZES[camera_name]
+    sender = GStreamerUDPCamera(width=w, height=h, log_level=logging.getLevelName(b.logger.level))
+    sender.start()
+    renderer = b._get_renderer(camera_name)
+    cam = b._get_camera_id(camera_name)
+    n = 0
+    while not b.should_stop.is_set():
+        start_t = time.time()
+        FRAME_RENDER_T[n % (1 << FRAME_STAMP_BITS)] = time.monotonic()
+        renderer.update_scene(b.data, cam)
+        im = renderer.render().copy()
+        for i in range(FRAME_STAMP_BITS):
+            im[0:48, i * FRAME_STAMP_BLOCK:(i + 1) * FRAME_STAMP_BLOCK] = \
+                255 if (n % (1 << FRAME_STAMP_BITS)) >> i & 1 else 0
+        sender.send_frame(im)
+        FRAME_SENT_T[n % (1 << FRAME_STAMP_BITS)] = time.monotonic()
+        n += 1
+        time.sleep(max(0, b.rendering_timestep - (time.time() - start_t)))
+
+
+if os.environ.get("PICKER_RESET_ON_PAUSE", "0") == "1":
+    # Diagnostic: Pollen's main forgets the face's last picture position when
+    # tracking pauses (the head may move meanwhile); 1.16.0 keeps it and rejects
+    # a face elsewhere as a "jump". Reproduce main's behaviour on 1.16.0.
+    from reachy_mini.vision import face_tracking as _ft  # noqa: E402
+    _orig_set_active = _ft.FaceTracker.set_active
+    def _set_active(self, active):
+        if not active:
+            self._selector = _ft.Tracker()
+        return _orig_set_active(self, active)
+    _ft.FaceTracker.set_active = _set_active
+    print("PICKER_RESET_ON_PAUSE applied", flush=True)
+
 
 if WITH_LAYER:
     import turn_towards_person as ttp  # noqa: E402
@@ -85,7 +286,10 @@ def mover():
     if b.headless and os.environ.get("HARNESS_RENDER", "1") == "1":
         # Headless MuJoCo never renders the head camera (only the viewer path
         # starts the rendering thread); start it here, as the viewer path does.
-        threading.Thread(target=b.rendering_loop, args=(mj.CAMERA_REACHY, 5005), daemon=True).start()
+        if os.environ.get("FRAME_SYNC_MEASURE", "0") == "1":
+            threading.Thread(target=stamped_rendering_loop, args=(b, mj.CAMERA_REACHY, 5005), daemon=True).start()
+        else:
+            threading.Thread(target=b.rendering_loop, args=(mj.CAMERA_REACHY, 5005), daemon=True).start()
     bid = mujoco.mj_name2id(b.model, mujoco.mjtObj.mjOBJ_BODY, "face_panel")
     mocap = b.model.body_mocapid[bid]
     last = None
@@ -150,7 +354,8 @@ template = open(os.path.join(HERE, "face_scene.template.xml")).read()
 with open(os.path.join(work, "face_scene.xml"), "w") as f:
     f.write(template.replace("{MJCF}", mjcf).replace("{HERE}", work))
 scene = os.path.relpath(os.path.join(work, "face_scene"), os.path.join(mjcf, "scenes"))
-sys.argv = ["reachy-mini-daemon", "--sim", "--headless", "--scene", scene,
+sys.argv = ["reachy-mini-daemon", "--sim"] + (["--headless"] if HEADLESS else []) + [
+            "--scene", scene,
             "--fastapi-port", PORT, "--no-preload-datasets", "--no-nfc",
             "--no-wake-up-on-start", "--log-level", "INFO"]
 runpy.run_module("reachy_mini.daemon.app.main", run_name="__main__")

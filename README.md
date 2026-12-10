@@ -57,7 +57,7 @@ You need:
 ```bash
 DAEMON_SRC=/tmp/rm-1.15.1/src \
 SIM_PYTHON=/path/to/reachy_mini/.venv/bin/python \
-./run_sim.sh                                   # starts the simulated robot (headless)
+SIM_HEADLESS=1 ./run_sim.sh                    # starts the simulated robot (test mode)
 
 python3 drive.py track_scenario.json out.jsonl # runs a scenario and records it
 python3 show.py out.jsonl                      # prints what happened
@@ -81,9 +81,59 @@ face.
 `LAYER_STACK=1 ./run_sim.sh` also loads the movement layers of
 [reachy_mini_daemon_layers](../../platform/reachy_mini_daemon_layers)
 (face-loss-return, face-tracking-tuning, body-catch-up) onto the simulated
-robot; the others need real hardware. `face_loss_hand_back_scenario.json`
+robot; face-frame-sync is added with `FRAME_SYNC=1` (below); the others need real hardware. `face_loss_hand_back_scenario.json`
 checks what happens when a face is lost while an app holds the head to one
 side (record it with `STATUS_ROUTE=/api/layers/body-catch-up/status`).
+
+By default the simulator behaves like Pollen's: 3D window, sound and microphone.
+For automated runs, use the test mode `SIM_HEADLESS=1`: no 3D window, no daemon sound
+(wake-up, the emotions' sound clips) on the computer's speakers, and the computer's
+microphone is never opened (the daemon streams video only). A test that needs the robot to hear
+something should feed it a recorded audio file, never the microphone.
+
+`HEAD_ENVELOPE=1 ./run_sim.sh` adds the head-envelope layer (in development; works
+with or without the others): every head position is kept within what the robot can
+reach (status: `/api/layers/head-envelope/status`). Play an emotion with
+`curl -X POST localhost:8123/api/move/play/recorded-move-dataset/pollen-robotics/reachy-mini-emotions-library/cheerful1`
+and count `IK error` lines in `sim.log` (17 without the layer, none with it).
+
+`LAYER_STACK=1 AIM_FRAMES=1 ./run_sim.sh` adds the aim-frames layer (in
+development); `aim_frames_scenario.json` switches between its frames while an app
+nods, pauses tracking and loses the face (record it with
+`STATUS_ROUTE=/api/layers/aim-frames/status`, and `SAMPLE_S=0.05` for a sample every
+0.05 s instead of 0.2 s). `stream_fields.py OUT.jsonl` checks aim-frames step 4: it talks to the daemon like
+Pollen's Python toolkit (WebSocket `/ws/sdk`) and streams a nod with `"frame": "towards"`
+and `"in_control": true`, then the same nod without them. `aim_frames_moves_scenario.json` checks moves: an absolute goto played exactly, and a face lost
+during a `towards` goto held until the move ends and for the search time after it. A layer that refuses the daemon version is skipped with a
+message (face-tracking-tuning on Pollen's main, whose pitch trim is gone). On Pollen's
+main, run without the camera workaround (`./run_sim.sh 0 0`): it is fixed there (#1610).
+
+`FRAME_SYNC=1` (with daemon 1.16.0 or 1.15.1) also loads face-frame-sync, the robot's
+correction that places each face using where the head was when the picture was taken.
+It is the robot's own file, unchanged: the launcher checks its fingerprint against the
+catalog and refuses a different one. It is applied last, as on the robot. Three
+differences, all in the launcher:
+
+- its check that the daemon is the installed 1.15.1/1.16.0 is skipped (the simulator
+  runs the daemon from a source folder); its checks of the daemon code's shape still run;
+- the robot's camera delay (12 ms) is replaced by the simulator's own, **44 ms**
+  (30 ms to draw the picture, 14 ms to carry it; spread ±4 ms), measured with
+  `FRAME_SYNC_MEASURE=1`: each picture then carries its number in black and white
+  blocks in its top-left corner, and `frame_lag.jsonl` logs, for each picture the
+  tracker uses, the capture time the layer computed minus the moment the scene was
+  drawn. Override with `SIM_CAPTURE_LAG_S`;
+- the simulator's camera pipe no longer repeats pictures. The simulator draws 25
+  pictures a second and Pollen's simulated camera re-times them to 60 by repeating
+  each one 2-3 times, each repeat stamped up to 40 ms later than its picture; a real
+  camera never does that.
+
+The lens correction (camera-model) stays out: the simulated camera has no lens
+distortion. On Pollen's main, face-frame-sync is not needed (Pollen merged the same
+fix, #1396) and refuses to load.
+
+`PICKER_RESET_ON_PAUSE=1` gives 1.16.0 the behaviour of Pollen's main: when tracking pauses,
+the face picker forgets where the face last was in the picture (the head may move during the
+pause), so the first face seen after resuming is taken.
 
 `SNAP_EVERY_S=1` also saves what the head camera sees, with the head pose,
 every second, in `frames/`.
