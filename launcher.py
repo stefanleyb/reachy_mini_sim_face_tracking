@@ -90,21 +90,99 @@ if os.environ.get("LAYER_STACK", "0") == "1":
 HEADLESS = os.environ.get("SIM_HEADLESS", "0") == "1"
 if HEADLESS:
     # Headless test mode, SIM_HEADLESS=1 (owner, 2026-12-10): one mode for
-    # automated runs that opens no window, plays no sound on the computer's
+    # automated runs that opens no window, plays nothing on the computer's
     # speakers and never opens its microphone. The default (owner's choice) is
     # Pollen's normal simulator: 3D window, sound and microphone.
-    # * Speakers: every daemon sound (wake-up, emotions' clips) goes through
-    #   Backend.play_sound.
+    # * Speakers: Pollen's sound path runs unchanged (the head's speech wobble,
+    #   the end of each sound); only its last element, the speaker, is replaced
+    #   by a recorder. Every sound the robot would play is saved as a WAV file in
+    #   sounds/, listed in sounds.jsonl: sound files (wake-up, emotions' clips)
+    #   and live audio an app streams to the robot (its voice).
     # * Microphone: the media server skips sound capture when its audio source is
     #   None (Pollen's own path for a robot without its sound card); the camera
-    #   keeps running. A test that needs the robot to hear something must feed it
-    #   a recorded file here (owner: reusable recorded audio, never the microphone).
-    from reachy_mini.daemon.backend import abstract as _silent_abstract  # noqa: E402
+    #   keeps running. A test that needs the robot to hear something prepares its
+    #   recorded audio in advance, for reproducibility (owner).
+    import wave  # noqa: E402
+
+    import numpy as _np  # noqa: E402
+    from gi.repository import Gst as _Gst  # noqa: E402
     from reachy_mini.media import media_server as _silent_media  # noqa: E402
-    _silent_abstract.Backend.play_sound = lambda self, sound_file: True
-    _silent_abstract.Backend.stop_sound = lambda self: None
+
+    SOUND_DIR = os.path.join(os.environ.get("SIM_WORK_DIR", HERE), "sounds")
+    SOUND_INDEX = os.path.join(os.environ.get("SIM_WORK_DIR", HERE), "sounds.jsonl")
+    os.makedirs(SOUND_DIR, exist_ok=True)
+    open(SOUND_INDEX, "w").close()
+    _sound_name = threading.local()
+    _sound_lock = threading.Lock()
+    _sound_count = [0]
+
+    def _note_sound(entry):
+        entry["t"] = round(time.time(), 3)
+        with _sound_lock, open(SOUND_INDEX, "a") as f:
+            f.write(json.dumps(entry) + "\n")
+
+    def _recording_sink(name):
+        """A sink that plays at the speaker's pace and writes what it gets to a WAV file."""
+        sink = _Gst.ElementFactory.make("fakesink")
+        sink.set_property("sync", True)
+        state = {"wav": None}
+
+        def on_buffer(pad, info):
+            buf = info.get_buffer()
+            if state["wav"] is None:
+                caps = pad.get_current_caps().get_structure(0)
+                rate, channels = caps.get_value("rate"), caps.get_value("channels")
+                fmt = caps.get_value("format")
+                with _sound_lock:
+                    _sound_count[0] += 1
+                    number = _sound_count[0]
+                path = os.path.join(SOUND_DIR, f"{number:03d}-{name}.wav")
+                w = wave.open(path, "wb")
+                w.setnchannels(channels)
+                w.setsampwidth(2)
+                w.setframerate(rate)
+                state["wav"], state["fmt"] = w, fmt
+                _note_sound({"event": "audio out", "sound": name, "wav": os.path.relpath(path, HERE),
+                             "rate": rate, "channels": channels, "format": fmt})
+            ok, data = buf.map(_Gst.MapFlags.READ)
+            if ok:
+                try:
+                    raw = bytes(data.data)
+                finally:
+                    buf.unmap(data)
+                fmt = state["fmt"]
+                if fmt == "S16LE":
+                    pcm = raw
+                elif fmt == "F32LE":
+                    pcm = (_np.clip(_np.frombuffer(raw, "<f4"), -1, 1) * 32767).astype("<i2").tobytes()
+                elif fmt == "S32LE":
+                    pcm = (_np.frombuffer(raw, "<i4") >> 16).astype("<i2").tobytes()
+                else:
+                    pcm = b""
+                state["wav"].writeframes(pcm)  # keeps the WAV header up to date
+            return _Gst.PadProbeReturn.OK
+
+        sink.get_static_pad("sink").add_probe(_Gst.PadProbeType.BUFFER, on_buffer)
+        return sink
+
+    _stock_play_sound = _silent_media.GstMediaServer.play_sound
+
+    def _play_sound(self, sound_file):
+        name = os.path.splitext(os.path.basename(str(sound_file)))[0]
+        _sound_name.value = name
+        try:
+            played = _stock_play_sound(self, sound_file)
+        finally:
+            _sound_name.value = None
+        _note_sound({"event": "play_sound", "sound": name, "file": os.path.basename(str(sound_file)), "played": played})
+        return played
+
+    _silent_media.GstMediaServer.play_sound = _play_sound
+    _silent_media.GstMediaServer._build_audiosink_element = (
+        lambda self: _recording_sink(getattr(_sound_name, "value", None) or "live-audio"))
     _silent_media.GstMediaServer._build_audio_source = lambda self: None
-    print("SIM_HEADLESS: no window, daemon sounds muted, microphone not opened", flush=True)
+    print("SIM_HEADLESS: no window, sounds recorded to sounds/ instead of played, "
+          "microphone not opened", flush=True)
 else:
     print("SIM_HEADLESS=0: 3D window, Pollen's sound and microphone", flush=True)
 

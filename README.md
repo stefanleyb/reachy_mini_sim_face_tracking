@@ -1,165 +1,288 @@
 # Reachy Mini face tracking in the MuJoCo simulator
 
-Test Reachy Mini's face tracking on your computer, without a robot: a
-simulated robot looks at a life-size portrait that you can move around it,
-and its built-in face tracking follows it, as on the real robot.
+Test Reachy Mini's face tracking on your computer, without a robot.
+A simulated robot looks at a life-size portrait.
+You move the portrait around the robot.
+The robot's built-in face tracking follows it, as on the real robot.
 
-## Why you might want this
+## Contents
 
-Reachy Mini's daemon has face tracking built in (the head follows a face seen
-by its camera). In Pollen Robotics' MuJoCo simulator it does not work out of
-the box: nothing moves. This harness fills the gaps without changing Pollen's
-code, so you can:
+- [What it does](#what-it-does)
+- [What it cannot show](#what-it-cannot-show)
+- [What you need](#what-you-need)
+- [Start the simulator](#start-the-simulator)
+- [Normal mode and test mode](#normal-mode-and-test-mode)
+- [Sounds in test mode](#sounds-in-test-mode)
+- [Run a scenario](#run-a-scenario)
+- [Write a scenario](#write-a-scenario)
+- [Other options](#other-options)
+- [Options for our own layers](#options-for-our-own-layers)
+- [The simulator gaps it works around](#the-simulator-gaps-it-works-around)
+- [What we found with it](#what-we-found-with-it)
+- [Files](#files)
+- [Licence](#licence)
+
+## What it does
+
+Reachy Mini's daemon has face tracking built in.
+The head follows a face seen by the camera.
+In Pollen Robotics' MuJoCo simulator, this does not work out of the box.
+Nothing moves.
+
+This tool fills the gaps.
+It does not change Pollen's code.
+With it, you can:
 
 - try changes to face tracking before putting them on a robot;
 - replay the same face movements again and again;
 - record what the head, the body and the tracker do, every 0.2 s.
 
-What a simulator cannot show: how the real motors behave, the real camera's
-lens (its distortion and calibration: the simulated camera is a perfect
-pinhole), the real camera's timing, or apps such as the Conversation app.
+## What it cannot show
 
-## What it works around
+A simulator is not the robot.
+It cannot show:
 
-Three gaps of the simulator (found with daemon 1.15.1):
+- how the real motors behave;
+- the real camera's lens (the simulated camera is a perfect pinhole);
+- the real camera's timing;
+- apps such as the Conversation app.
 
-1. **The simulator never runs face tracking.** Only the robot's control loop
-   calls the tracking step; the simulator's loop does not. The harness calls
-   it at the same point as the robot loop.
-2. **Without the 3D window, the head camera produces no pictures.** Camera
-   rendering only starts with the viewer. The harness starts it when the
-   simulator runs headless.
-3. **The simulated camera's numbers do not match its picture.** The tracker
-   rescales the camera numbers as if they were measured on the real sensor,
-   which puts the picture's centre near its top-left corner, so the head runs
-   away. The harness expresses the simulated camera in the sensor's terms
-   (`FIX_SIM_K=1`, the default).
+## What you need
 
-Fixes for 1 and 2 are proposed to Pollen in
-[#1622](https://github.com/pollen-robotics/reachy_mini/pull/1622) and
-[#1623](https://github.com/pollen-robotics/reachy_mini/pull/1623). Pollen fixed
-3 in [#1610](https://github.com/pollen-robotics/reachy_mini/pull/1610)
-(merged December 2026, not yet in a release); on code that contains it, the
-correction should no longer be needed (`./run_sim.sh 0 0`; not re-tested
-here yet). Each workaround can be switched
-off (`HARNESS_STEP=0`, `HARNESS_RENDER=0`, `FIX_SIM_K=0`) to check whether the
-daemon you run still needs it.
+1. **The Reachy Mini daemon's source.**
+   For example, an export of a release:
+   `git -C reachy_mini archive v1.16.0 src | tar -x -C /tmp/rm-1.16.0`
+2. **A Python environment with the daemon's dependencies, including MuJoCo.**
+   For example, the one `uv sync` creates in a `reachy_mini` checkout.
 
-## How to use it
+## Start the simulator
 
-You need:
+1. Tell the tool where the daemon's source is:
+   `export DAEMON_SRC=/tmp/rm-1.16.0/src`
+2. Tell it which Python to use:
+   `export SIM_PYTHON=/path/to/reachy_mini/.venv/bin/python`
+3. Start the simulated robot:
+   `./run_sim.sh`
+4. Wait for `daemon: running`.
+   The daemon now answers on `http://127.0.0.1:8123`.
+5. When you are done, stop it:
+   `pkill -9 -f sim_face_tracking/launcher.py`
 
-- the Reachy Mini daemon's source, for example an export of a release:
-  `git -C reachy_mini archive v1.15.1 src | tar -x -C /tmp/rm-1.15.1`;
-- a Python environment with the daemon's dependencies, including MuJoCo
-  (for example the one `uv sync` creates in a `reachy_mini` checkout).
+The first start downloads the portrait.
+It is NASA's public-domain astronaut photo, the standard scikit-image test picture.
+It is not stored here.
 
-```bash
-DAEMON_SRC=/tmp/rm-1.15.1/src \
-SIM_PYTHON=/path/to/reachy_mini/.venv/bin/python \
-./run_sim.sh                                   # starts the simulated robot
+## Normal mode and test mode
 
-python3 drive.py track_scenario.json out.jsonl # runs a scenario and records it
-python3 show.py out.jsonl                      # prints what happened
+There are two modes.
 
-pkill -9 -f sim_face_tracking/launcher.py      # stops the simulator
-```
+| | Normal mode (default) | Test mode (`SIM_HEADLESS=1`) |
+|---|---|---|
+| Start | `./run_sim.sh` | `SIM_HEADLESS=1 ./run_sim.sh` |
+| 3D window | yes | no |
+| Sound on the computer's speakers | yes | no: saved to files instead |
+| Computer's microphone | used | never opened |
+| Made for | trying things by hand | automated tests |
 
-By default the simulator behaves like Pollen's: 3D window, sound and microphone
-(on macOS the window opens through MuJoCo's `mjpython`, next to `SIM_PYTHON`). For
-automated runs, start it in test mode, `SIM_HEADLESS=1 ./run_sim.sh`: no 3D window,
-no daemon sound (wake-up, the emotions' sound clips) on the computer's speakers, and
-the computer's microphone is never opened (the daemon streams video only). A test
-that needs the robot to hear something should feed it a recorded audio file, never
-the microphone.
+Normal mode behaves like Pollen's simulator.
+On macOS, its window opens through MuJoCo's `mjpython`.
+`mjpython` sits next to `SIM_PYTHON`.
 
-The first run downloads the portrait: NASA's public-domain astronaut photo
-(the standard scikit-image test picture). It is not stored here.
+An automated test should not rely on live audio.
+It should prepare its recorded audio in advance.
+That makes it reproducible.
 
-### Scenarios
+## Sounds in test mode
 
-A scenario is a JSON list of steps: move the portrait (`panel`, with `az_deg`
-around the robot, optional `dist` and `z`), move it smoothly (`sweep`), call
-the daemon's API (`call`), and record for a while (`watch`). `smoke.json`
-wakes the robot and starts tracking with the face straight ahead;
-`track_scenario.json` walks the portrait to several positions. Move the
-portrait smoothly: one that jumps is treated by the tracker as a different
-face.
+In test mode, the robot still makes its sounds.
+They just do not reach the speakers.
+Each one is saved as a WAV file instead.
 
-`LAYER_STACK=1 ./run_sim.sh` also loads the movement layers of
-[reachy_mini_daemon_layers](../../platform/reachy_mini_daemon_layers)
-(face-loss-return, face-tracking-tuning, body-catch-up) onto the simulated
-robot; face-frame-sync is added with `FRAME_SYNC=1` (below); the others need real hardware. `face_loss_hand_back_scenario.json`
-checks what happens when a face is lost while an app holds the head to one
-side (record it with `STATUS_ROUTE=/api/layers/body-catch-up/status`).
+- Pollen's sound path runs unchanged.
+  The head still wobbles while a sound plays.
+  Each sound still ends on time.
+- Only the last step changes: the speaker becomes a recorder.
+- Files go to `sounds/`, numbered in order (`001-wake_up.wav`).
+- `sounds.jsonl` lists each sound with its time.
+- Sound files are recorded: the wake-up sound, the emotions' sound clips.
+- Live audio an app streams to the robot is recorded too, as `live-audio`.
 
-`HEAD_ENVELOPE=1 ./run_sim.sh` adds the head-envelope layer (in development; works
-with or without the others): every head position is kept within what the robot can
-reach (status: `/api/layers/head-envelope/status`). Play an emotion with
-`curl -X POST localhost:8123/api/move/play/recorded-move-dataset/pollen-robotics/reachy-mini-emotions-library/cheerful1`
-and count `IK error` lines in `sim.log` (17 without the layer, none with it).
+## Run a scenario
 
-`LAYER_STACK=1 AIM_FRAMES=1 ./run_sim.sh` adds the aim-frames layer (in
-development); `aim_frames_scenario.json` switches between its frames while an app
-nods, pauses tracking and loses the face (record it with
-`STATUS_ROUTE=/api/layers/aim-frames/status`, and `SAMPLE_S=0.05` for a sample every
-0.05 s instead of 0.2 s). `stream_fields.py OUT.jsonl` checks aim-frames step 4: it talks to the daemon like
-Pollen's Python toolkit (WebSocket `/ws/sdk`) and streams a nod with `"frame": "towards"`
-and `"in_control": true`, then the same nod without them. `aim_frames_moves_scenario.json` checks moves: an absolute goto played exactly, and a face lost
-during a `towards` goto held until the move ends and for the search time after it. A layer that refuses the daemon version is skipped with a
-message (face-tracking-tuning on Pollen's main, whose pitch trim is gone). On Pollen's
-main, run without the camera workaround (`./run_sim.sh 0 0`): it is fixed there (#1610).
+A scenario moves the portrait and calls the robot.
+It records what happens.
 
-`FRAME_SYNC=1` (with daemon 1.16.0 or 1.15.1) also loads face-frame-sync, the robot's
-correction that places each face using where the head was when the picture was taken.
-It is the robot's own file, unchanged: the launcher checks its fingerprint against the
-catalog and refuses a different one. It is applied last, as on the robot. Three
-differences, all in the launcher:
+1. Start the simulator (see above).
+2. Run a scenario:
+   `python3 drive.py track_scenario.json out.jsonl`
+3. Print what happened:
+   `python3 show.py out.jsonl`
 
-- its check that the daemon is the installed 1.15.1/1.16.0 is skipped (the simulator
-  runs the daemon from a source folder); its checks of the daemon code's shape still run;
-- the robot's camera delay (12 ms) is replaced by the simulator's own, **44 ms**
-  (30 ms to draw the picture, 14 ms to carry it; spread ±4 ms), measured with
-  `FRAME_SYNC_MEASURE=1`: each picture then carries its number in black and white
-  blocks in its top-left corner, and `frame_lag.jsonl` logs, for each picture the
-  tracker uses, the capture time the layer computed minus the moment the scene was
-  drawn. Override with `SIM_CAPTURE_LAG_S`;
-- the simulator's camera pipe no longer repeats pictures. The simulator draws 25
-  pictures a second and Pollen's simulated camera re-times them to 60 by repeating
-  each one 2-3 times, each repeat stamped up to 40 ms later than its picture; a real
-  camera never does that.
+Ready-made scenarios:
 
-The lens correction (camera-model) stays out: the simulated camera has no lens
-distortion. On Pollen's main, face-frame-sync is not needed (Pollen merged the same
-fix, #1396) and refuses to load.
+- `smoke.json` wakes the robot.
+  It starts tracking with the face straight ahead.
+- `track_scenario.json` walks the portrait to several positions.
 
-`PICKER_RESET_ON_PAUSE=1` gives 1.16.0 the behaviour of Pollen's main: when tracking pauses,
-the face picker forgets where the face last was in the picture (the head may move during the
-pause), so the first face seen after resuming is taken.
+## Write a scenario
 
-`SNAP_EVERY_S=1` also saves what the head camera sees, with the head pose,
-every second, in `frames/`.
+A scenario is a JSON list of steps.
+There are four kinds of step.
+
+| Step | What it does | Example |
+|---|---|---|
+| `panel` | Puts the portrait somewhere | `["panel", {"az_deg": 30}]` |
+| `sweep` | Moves it smoothly, like a person walking | `["sweep", 0, 35, 2.0, "walks to 35"]` |
+| `call` | Calls the daemon's API | `["call", "POST", "/api/move/play/wake_up"]` |
+| `watch` | Records for a while, with a label | `["watch", 4, "waking"]` |
+
+`az_deg` is the angle around the robot.
+`panel` also takes `dist` (distance) and `z` (height).
+
+Move the portrait smoothly.
+The tracker treats a portrait that jumps as a different face.
+
+## Other options
+
+Each option is an environment variable.
+Put it before `./run_sim.sh` or `python3 drive.py`.
+
+| Option | Effect |
+|---|---|
+| `SIM_HEADLESS=1` | Test mode (see above). |
+| `SNAP_EVERY_S=1` | Saves what the head camera sees, every second, in `frames/`. |
+| `SAMPLE_S=0.05` | `drive.py` records every 0.05 s instead of every 0.2 s. |
+| `STATUS_ROUTE=/api/...` | `drive.py` also records this daemon status page. |
+| `PICKER_RESET_ON_PAUSE=1` | Daemon 1.16.0 behaves like Pollen's main when tracking pauses. The face picker forgets where the face was. The first face seen after resuming is taken. |
+| `HARNESS_STEP=0`, `HARNESS_RENDER=0`, `FIX_SIM_K=0` | Turn off one workaround each (see below). |
+
+`./run_sim.sh` also takes two optional numbers.
+Leave the first one at 0.
+A second number of 0 turns off the camera workaround: `./run_sim.sh 0 0`.
+
+## Options for our own layers
+
+These options load our own daemon layers.
+The layers change how the robot moves.
+They are not published yet.
+Without them, these options do not work.
+
+### Movement layers: `LAYER_STACK=1`
+
+- Loads face-loss-return, face-tracking-tuning and body-catch-up.
+- Our other layers need real hardware.
+- `face_loss_hand_back_scenario.json` checks what happens when a face is lost while an app holds the head to one side.
+- Record it with `STATUS_ROUTE=/api/layers/body-catch-up/status`.
+- A layer that refuses the daemon version is skipped, with a message.
+
+### Head envelope: `HEAD_ENVELOPE=1`
+
+- Keeps every head position within what the robot can reach.
+- Works with or without the other layers.
+- Status: `/api/layers/head-envelope/status`.
+- To see it work, play an emotion:
+  `curl -X POST localhost:8123/api/move/play/recorded-move-dataset/pollen-robotics/reachy-mini-emotions-library/cheerful1`
+- Then count `IK error` lines in `sim.log`.
+  There are 17 without the layer.
+  There are none with it.
+
+### Aim frames: `LAYER_STACK=1 AIM_FRAMES=1`
+
+- Lets an app's movements follow the face's direction.
+- Status: `/api/layers/aim-frames/status`.
+- `aim_frames_scenario.json` switches between frames.
+  Meanwhile an app nods, tracking pauses, and the face is lost.
+- `aim_frames_moves_scenario.json` checks moves.
+  An absolute move is played exactly.
+  A face lost during a move is held until the move ends.
+- `python3 stream_fields.py out.jsonl` checks per-command settings.
+  It talks to the daemon like Pollen's Python toolkit.
+  It streams a nod marked `"frame": "towards"` and `"in_control": true`.
+  Then it streams the same nod unmarked.
+
+### Face frame sync: `FRAME_SYNC=1`
+
+Works with daemon 1.16.0 or 1.15.1.
+It places each face using where the head was when the picture was taken.
+
+- It is the robot's own file, unchanged.
+- The launcher checks its fingerprint and refuses a different file.
+- It is applied last, as on the robot.
+
+Three things differ from the robot.
+All three are in the launcher.
+
+1. **Version check skipped.**
+   The layer checks that the daemon is the installed version.
+   Here the daemon runs from a source folder, so that check is skipped.
+   Its checks of the daemon code's shape still run.
+2. **Camera delay.**
+   The robot's camera delay is 12 ms.
+   The simulator's is 44 ms: 30 ms to draw the picture, 14 ms to carry it.
+   We measured it with `FRAME_SYNC_MEASURE=1`.
+   Override it with `SIM_CAPTURE_LAG_S`.
+3. **No repeated pictures.**
+   The simulator draws 25 pictures a second.
+   Pollen's simulated camera repeats each one to reach 60.
+   Each repeat gets a later time stamp.
+   A real camera never does that, so the launcher removes the repeats.
+
+The lens correction stays out.
+The simulated camera has no lens distortion.
+
+On Pollen's main, face frame sync is not needed.
+Pollen merged the same fix (#1396).
+The layer refuses to load there.
+
+## The simulator gaps it works around
+
+We found three gaps, with daemon 1.15.1.
+
+1. **The simulator never runs face tracking.**
+   Only the robot's control loop calls the tracking step.
+   The tool calls it at the same point.
+   Pollen fix proposed: [#1622](https://github.com/pollen-robotics/reachy_mini/pull/1622).
+2. **Without the 3D window, the head camera produces no pictures.**
+   Camera rendering only starts with the window.
+   The tool starts it in test mode.
+   Pollen fix proposed: [#1623](https://github.com/pollen-robotics/reachy_mini/pull/1623).
+3. **The simulated camera's numbers do not match its picture.**
+   The tracker treats them as if they came from the real sensor.
+   The picture's centre then lands near its top-left corner.
+   The head runs away.
+   The tool restates the camera's numbers in the sensor's terms.
+   Pollen fixed this in [#1610](https://github.com/pollen-robotics/reachy_mini/pull/1610).
+   The fix is merged but not yet in a release.
+   On code that has it, run `./run_sim.sh 0 0`.
+
+Each workaround can be turned off (see [Other options](#other-options)).
+That shows whether your daemon still needs it.
 
 ## What we found with it
 
-- With the three workarounds, Pollen's face tracking behaves as designed: the
-  face ends centred left-right and about 15° above the centre of the picture,
-  which is the daemon's deliberate downward aim in 1.15.1.
-- The portrait must be about life-size at 60 cm: the tracker works on
-  320-pixel-wide pictures and ignores faces under 0.3 % of the picture.
-- The scene's floor is shiny and reflects the portrait upside down; setting
-  its `reflectance` to 0 avoids it.
+- With the three workarounds, Pollen's face tracking works as designed.
+- The face ends centred left-right.
+  It sits about 15° above the picture's centre.
+  That is the daemon's deliberate downward aim in 1.15.1.
+- The portrait must be about life-size at 60 cm.
+  The tracker works on 320-pixel-wide pictures.
+  It ignores faces smaller than 0.3 % of the picture.
+- The scene's floor is shiny.
+  It reflects the portrait upside down.
+  Setting its `reflectance` to 0 avoids that.
 
 ## Files
 
-- `launcher.py`: runs the daemon in MuJoCo with the workarounds and the
-  portrait panel, which follows `panel.json`.
-- `run_sim.sh`: starts it in the background and waits until it is ready.
-- `face_scene.template.xml`: the scene (an empty room and the portrait panel).
-- `wait_ready.py`: waits until the simulated daemon answers.
-- `drive.py`, `show.py`: run a scenario and print the recording.
-- `stream_fields.py`: streams head commands over the toolkit's WebSocket, with the
-  aim-frames fields.
+| File | What it is |
+|---|---|
+| `run_sim.sh` | Starts the simulator and waits until it is ready. |
+| `launcher.py` | Runs the daemon in MuJoCo with the workarounds and the portrait. |
+| `wait_ready.py` | Waits until the daemon answers. |
+| `face_scene.template.xml` | The scene: an empty room and the portrait. |
+| `drive.py` | Runs a scenario and records it. |
+| `show.py` | Prints a recording. |
+| `stream_fields.py` | Streams head commands like Pollen's Python toolkit, with per-command settings. |
+| `*.json` | Ready-made scenarios. |
 
 Nothing here changes a robot or Pollen's code.
 

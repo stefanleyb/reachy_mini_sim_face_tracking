@@ -5,3 +5,5 @@ panel.json
 *.log
 frames/
 __pycache__/
+sounds/
+sounds.jsonl
